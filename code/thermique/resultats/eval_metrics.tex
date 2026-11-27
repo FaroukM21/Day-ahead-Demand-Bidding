@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+\centering
+\caption{Closed-loop consumption estimation on the test days (47 days, measured total 251.6\,kWh). $P_N$ = mean ON-step energy and $\delta_T$ = mean positive 15-min full-power indoor temperature rise of the train.}
+\label{tab:consumption-eval}
+\small\setlength{\tabcolsep}{6pt}\begin{tabular}{llrr}
+\hline
+Model & Variant & RMSE $T_i$ (K) & RMSE $E$ (kWh) \\
+\hline
+1R1C one-step & on/off & 1.69 & 0.200 \\
+1R1C one-step & graduated & 2.16 & 0.193 \\
+1R1C $K{=}96$ & on/off & 1.21 & 0.220 \\
+1R1C $K{=}96$ & graduated & 1.21 & 0.217 \\
+nonlinear & on/off & 1.20 & 0.207 \\
+nonlinear & graduated & 1.21 & 0.169 \\
+PhysNet & closed loop & 1.69 & 0.186 \\
+\hline
+\multicolumn{4}{l}{\footnotesize RMSEs pooled over the 4512 test steps ($96$ per day); measured total 251.6\,kWh.}\\
+
+\multicolumn{4}{l}{\footnotesize $E_{\rm ON}$=0.576\,kWh, $\delta_T$=lin 0.748~C, k96 0.748~C, nlin 0.748~C, physnet 0.748~C.}\\
+\end{tabular}
+\end{table}

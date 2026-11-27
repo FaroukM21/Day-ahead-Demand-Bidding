@@ -1,0 +1,16 @@
+{
+  "day": "2026-02-18",
+  "steps": 96,
+  "step_hours": 0.25,
+  "rmse_K": {
+    "persistence": 0.6355573292690313,
+    "lin": 1.4513952829577421,
+    "k96": 0.8133148022182073,
+    "nlin": 0.6225775815251373
+  },
+  "config": {
+    "lin": "OLS strict before day, open-loop 96-step from midnight",
+    "k96": "DE K=96 closed-form, fit strict before day, simulate_day",
+    "nlin": "DE 8-params exp-memory, fit strict before day, simulate_day_exp"
+  }
+}

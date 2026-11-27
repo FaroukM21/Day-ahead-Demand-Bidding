@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\caption{Validation des modèles en boucle fermée sur les 47 jours de test ($96\times47$ pas).}
+\label{tab:consumption-eval}
+\small\setlength{\tabcolsep}{6pt}\begin{tabular}{llrr}
+\hline
+Modèle & Variante & RMSE $T_i$ (°C) & RMSE $E$ (kWh) \\
+\hline
+1R1C un pas de temps & binaire & 1,69 & 0,200 \\
+1R1C un pas de temps & graduée & 2,16 & 0,193 \\
+1R1C $K{=}96$ & binaire & 1,21 & 0,220 \\
+1R1C $K{=}96$ & graduée & 1,21 & 0,217 \\
+non linéaire & binaire & \textbf{1,20} & 0,207 \\
+non linéaire & graduée & 1,21 & \textbf{0,169} \\
+PhysNet & boucle fermée & 1,69 & 0,186 \\
+\hline
+\end{tabular}
+\end{table}

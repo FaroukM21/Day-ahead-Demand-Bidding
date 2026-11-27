@@ -1,0 +1,353 @@
+
+\documentclass[a4paper,french]{rnti}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.14}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{xcolor}
+\usepackage{mathtools}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\emergencystretch=2em
+\setlength{\abovedisplayskip}{4pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{4pt plus 2pt minus 2pt}
+\setlength{\abovedisplayshortskip}{2pt plus 1pt}
+\setlength{\belowdisplayshortskip}{2pt plus 1pt}
+
+\newcommand{\afaire}[1]{\textcolor{red}{[À compléter : #1]}}
+
+\titrecourt{day-ahead demand bidding pour l'optimisation de la réponse à la demande}
+
+\nomcourt{F. Mohamed et al.}
+
+\titre{Day-ahead Demand Bidding pour l'optimisation de la réponse à la demande : génération de scénarios de prix SPOT et modélisation de la dynamique thermique des charges à commande thermostatique}
+
+\auteur{Farouk Mohamed\affil{1}\affilsep\affil{2}, Nicolas Labroche\affil{1}, Vincent T'kindt\affil{1}, Alexandre Chanson\affil{1}, Emmanuel Bocquillon\affil{2}}
+
+\affiliation{
+	\affil{1}Polytech Tours, 64 avenue Jean Portalis, 37200 Tours\\
+	farouk.mohamed@etu.univ-tours.fr\\
+	\affil{2}Symphonics, 18 bis rue Molitor, 75016 Paris\\
+	farouk@symphonics.fr
+}
+
+\resume{%
+Dans les programmes résidentiels de réponse à la demande (demand response, DR), les consommateurs délèguent le pilotage de leurs équipements électriques à des opérateurs d’effacement, qui soumettent chaque jour des offres d’effacement pour le lendemain. Cet article traite deux composantes de ce problème. D’abord, nous sélectionnons les scénarios de prix SPOT dans l’espace des décisions d’effacement, par un programme linéaire en nombres entiers de type $p$-médiane ; sur 43 jours de test, elle obtient la meilleure couverture moyenne, sans écart significatif avec $k$-means. Ensuite, nous modélisons la dynamique thermique d’un radiateur connecté, une charge à commande thermostatique (thermostatically controlled load, TCL), à partir de données de télémétrie réelles : un modèle non linéaire couplé à une hystérésis graduée donne la plus faible erreur sur l’énergie consommée en boucle fermée.
+}
+
+\summary{%
+In residential demand response (DR) programs, consumers delegate the control of their electrical equipment to curtailment operators, which submit curtailment bids every day for the following day. This article addresses two components of this problem. First, we select SPOT price scenarios in the space of curtailment decisions with a $p$-median mixed-integer linear program; on 43 test days, it achieves the best average coverage, with no significant difference from $k$-means. Second, we model the thermal dynamics of a connected electric heater, a thermostatically controlled load (TCL), from real telemetry data: a nonlinear model coupled with a graduated hysteresis rule yields the lowest closed-loop error on the energy consumed.
+}
+
+\begin{document}
+
+\section{Introduction}
+
+L’évolution rapide du réseau et le développement de diverses technologies de production ont rendu les prix de gros de l’électricité (SPOT) extrêmement volatils. Comme le soulignent \citet{pavlik2025renewable}, à partir de 2021, les prix SPOT sont passés d’un régime relativement stable à un régime volatil, sous l’effet de la dépendance météorologique, de la production renouvelable et du comportement des producteurs. La réponse à la demande (demand response, DR), qui exploite la flexibilité côté demande pour adapter la charge appelée à la production disponible, est l’une des mesures correctives possibles.
+
+Les politiques de réponse à la demande suivent deux grandes approches \citep{zhang2012demand} : une approche fondée sur les prix, dans laquelle les clients réagissent à des tarifs variables dans le temps, et une approche fondée sur des incitations, dans laquelle les consommateurs sont rémunérés pour adapter leur consommation (pilotage direct des charges, contrats d’effacement, offres de demande). Nous considérons ici un opérateur d’effacement (curtailment operator, CO), une entité agrégeant des maisons munies d'équipements contrôlés thermostatiquement (thermostatically controlled loads, TCL), qui valorise ses effacements sur le marché de l’énergie par le mécanisme NEBCO de RTE (anciennement NEBEF). Chaque jour, l'opérateur peut déposer 24 stratégies pour le lendemain, chacune constituée d’une séquence de 96 décisions d’effacement à une résolution de 15 minutes. Le dépôt ayant lieu avant la publication des prix SPOT, ces stratégies reposent sur des scénarios de prix construits à partir de l’historique ; une fois les prix publiés, la stratégie la plus rentable est retenue et exécutée, et aucun effacement n’a lieu si aucune n’est rentable.
+
+L’opérateur est preneur de prix : le prix SPOT résulte de l’équilibre du marché de gros et constitue pour lui une donnée exogène, tandis que l’équilibrage physique du réseau relève du gestionnaire de réseau de transport. L’optimisation globale du marché et du réseau sort donc du périmètre de cet article. En supposant que les prévisions de température extérieure et de rayonnement solaire sont suffisamment précises, les 24 stratégies ne diffèrent que par les scénarios de prix SPOT sur lesquels elles reposent. Cet article apporte deux contributions indépendantes, situées dans la chaîne de décision de la \autoref{fig:schema} : (i) une sélection des 24 scénarios de prix dans l’espace des décisions d’effacement plutôt que dans l’espace des prix (section~\ref{sect:scen}) ; (ii) une modélisation de la dynamique thermique d’un radiateur piloté, évaluée en boucle fermée avec le thermostat (section~\ref{sect:tcl}). Le \autoref{tab:glossaire} récapitule les sigles et termes du domaine.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=4mm and 5mm, >={Stealth[length=1.6mm]},
+  box/.style={draw, rounded corners=2pt, align=center, text width=2.55cm, minimum height=9mm, inner sep=2pt},
+  hors/.style={box, dashed}]
+\node[box] (spot) {Historique des\\prix SPOT};
+\node[box, right=of spot] (win) {Fenêtres d’effacement\\optimales, PLNE~(\ref{Model1})};
+\node[box, right=of win, fill=black!6] (sel) {Sélection des\\24 scénarios (§\,\ref{sect:scen})};
+\node[box, below=of spot] (tel) {Télémétrie du\\radiateur + météo};
+\node[box, below=of win, fill=black!6] (therm) {Modèle thermique\\+ hystérésis (§\,\ref{sect:tcl})};
+\node[hors, below=of sel] (opt) {Optimisation du\\pilotage des TCL};
+\node[box, right=of opt, text width=2.1cm] (offre) {24 stratégies\\d’offres à J-1};
+\draw[->] (spot) -- (win);
+\draw[->] (win) -- (sel);
+\draw[->] (sel) -- (opt);
+\draw[->] (tel) -- (therm);
+\draw[->] (therm) -- (opt);
+\draw[->] (opt) -- (offre);
+\end{tikzpicture}
+\caption{Chaîne de décision de l’opérateur d’effacement. Les deux contributions de l’article sont grisées ; l’optimisation du pilotage (en pointillés) sort de son périmètre.}
+\label{fig:schema}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l p{4.75cm} l p{4.75cm}@{}}
+\hline
+BVF & barème de versement aux fournisseurs, versé par le CO pour l’énergie effacée (75~EUR/MWh) & PLNE & programme linéaire en nombres entiers mixtes (MILP) \\
+CO & opérateur d’effacement (curtailment operator) & RC, 1R1C & modèle thermique en circuit résistance–capacité ; 1R1C : une résistance, une capacité \\
+DA & mise à l’échelle d’un profil moyen \citep{papadimitriou2025practical} & RMSE & racine de l’erreur quadratique moyenne \\
+DR & réponse à la demande (demand response) & SPOT & prix de gros de l’électricité fixé la veille pour chaque pas du lendemain \\
+DSM & gestion de la demande (demand-side management) & TCL & charge à commande thermostatique, ici un radiateur électrique \\
+EPEX SPOT & bourse européenne de l’électricité & J-1 & la veille pour le lendemain (day-ahead) \\
+NEBCO & mécanisme de RTE de valorisation des effacements (anciennement NEBEF) & PhysNet & réseau de neurones informé par la physique \citep{gokhale2022physics} \\
+\hline
+\end{tabular}
+\caption{Sigles et termes du domaine utilisés dans l’article.}
+\label{tab:glossaire}
+\end{table}
+
+\section{État de l’art}
+
+\subsection{Génération de scénarios de prix SPOT multiples}
+
+La sélection des 24 scénarios de prix SPOT utilisés pour optimiser les décisions de DR est déterminante, car le choix des scénarios influence fortement les décisions obtenues. Le problème peut se décliner en trois questions : \textbf{quels $N$ scénarios sont statistiquement réalistes} (Q1), \textbf{couvrent le mieux les réalisations historiques} (Q2), et \textbf{sont optimaux pour le problème d’optimisation en aval} (Q3). \citet{hilger2024multivariate} proposent une approche fondée sur les normalizing flows pour générer des trajectoires de prix à J-1 sur 24 heures (Q1), avec une erreur absolue moyenne (MAE) de 11,11~EUR/MWh sur la période 2016--2022. Leur méthode est toutefois conditionnée par les prévisions de vent et de solaire, dont la qualité influe sur les résultats. \citet{papadimitriou2025practical} construisent un scénario à l’aide d’une approche déterministe fondée sur une moyenne et une mise à l’échelle, puis l’évaluent selon la qualité des décisions de DR induites plutôt que selon la proximité des prix réalisés. À partir de trajectoires de prix en temps réel du marché CAISO, \citet{teichgraber2020optimal} montrent qu’un ensemble réduit préservant les principales propriétés statistiques peut tout de même conduire à des décisions opérationnelles sensiblement différentes. Lorsque la génération de scénarios alimente une chaîne décisionnelle, il convient donc d’évaluer les scénarios selon les décisions qu’ils induisent (Q3). \citet{Kaut2021} compare l’échantillonnage, $k$-means, $k$-medoids, la réduction de scénarios et l’optimisation fondée sur les moments selon l’erreur de discrétisation, et classe $k$-medoids et la réduction de scénarios en tête.
+
+\subsection{Modélisation des TCL}
+La modélisation des phénomènes thermiques d'une maison par des circuits RC à boîte grise à partir de données limitées constitue l’approche dominante : \citet{nespoli2015grey} identifient des modèles de complexité croissante à partir de la seule puissance mesurée par compteur intelligent et des données de température. Ils obtiennent une RMSE de 0,8~°C à 24 pas de prédiction et observent qu’à long horizon les modèles complexes se comportent presque comme un modèle à une résistance et une capacité (1R1C). \citet{hossain2021identifying} utilisent des réseaux de neurones bayésiens pour faciliter l’identification de modèles à boîte grise (dont la structure est donnée par des modèles type circuit RC) sur 8\,884 logements. Un modèle 1R1C suffit pour les petits logements (erreur moyenne de 0,22~°C), tandis que les logements plus spacieux nécessitent des structures de second ordre. \citet{massano2019grey} entraînent un modèle RC à plusieurs nœuds à l’aide d’un filtre de Kalman \emph{unscented} (UKF, erreur maximale annoncée de 1,5~°C), \citet{thilker2021nonlinear} étendent les modèles à boîte grise en intégrant une dynamique thermique non linéaire, et \citet{thavlov2012thermal} identifient des modèles RC à partir de mesures réelles pour le pilotage intelligent du chauffage. À l’échelle d’un parc, \citet{cui2025generalizable} apprennent des modèles thermiques sur des logements hétérogènes au moyen d’un apprentissage fédéré personnalisé, sans partager les données brutes, une propriété directement pertinente pour les parcs gérés par les opérateurs d’effacement.
+
+Une autre famille de travaux s’appuie sur l’estimation bayésienne pour composer avec des mesures rares et bruitées : \citet{pathak2019bayesian} estiment les paramètres thermiques à partir de données de capteurs limitées, \citet{pathak2019estimating} les suivent dans le temps avec des connaissances a priori, et \citet{penuela2025indoor} associent débruitage bayésien et prédiction des dynamiques. Le comportement des occupants vis-à-vis du thermostat est modélisé par \citet{ramallo2022novel} et \citet{kane2019data}. \citet{ghosh2015modelling} représentent les entrées non mesurées par des forces latentes de processus gaussiens, une approche difficile à déployer à l’échelle de milliers de charges. Du côté des approches neuronales, \citet{gokhale2022physics} utilisent des réseaux informés par la physique et montrent que l’injection de connaissances physiques réduit la quantité de données nécessaire à l’apprentissage, tandis que \citet{vasios2022data} apprennent directement à partir des données la dynamique des TCL. Les modèles neuronaux ne sont donc pas moins performants par nature : \citet{zhou2016model} et \citet{zhou2017quantitative} comparent des modèles guidés par les données et des modèles physiques (RC) pour les systèmes de chauffage, ventilation et climatisation de bâtiments commerciaux, et montrent que les premiers sont plus performants lorsque les données d’apprentissage sont suffisantes. Leur avantage dépend ainsi du volume de données disponible, ce qui motive la comparaison menée à la section~\ref{sect:boucle}.
+
+\section{Données}\label{sect:donnees}
+
+\paragraph{Prix SPOT.} Nous utilisons les prix day-ahead d’EPEX SPOT pour la zone France \citep{epexspot2026} au pas de 15 minutes, du 1\textsuperscript{er} octobre 2025 au 26 mai 2026, soit 237 journées complètes de 96 pas. Ces prix nous ont été fournis par Symphonics ; ils sont également publiés sur la plateforme de transparence d’ENTSO-E \citep{entsoe2026}. L’effacement n’est rentable que lorsque le prix SPOT dépasse le barème de versement aux fournisseurs (BVF, 75~EUR/MWh), que le CO verse au fournisseur pour l’énergie effacée. Seules les 217 journées comportant au moins un prix supérieur au BVF sont donc retenues.
+
+\paragraph{Télémétrie.} Les données thermiques proviennent d’un radiateur électrique connecté installé dans un logement résidentiel et piloté par l’opérateur d’effacement. L’état du radiateur, sa puissance et la température intérieure mesurée par sa sonde sont relevés de façon asynchrone, toutes les quelques secondes. Les seuils de la bande morte du thermostat, $T_{\min}$ et $T_{\max}$, sont déduits de la consigne et de la sensibilité réglées par l’occupant. Pour aligner ces sources sur la grille de 15 minutes du mécanisme à J-1, toutes les observations sont agrégées par moyenne pondérée dans le temps, chaque observation contribuant proportionnellement à son recouvrement avec l’intervalle ; la puissance moyenne est convertie en énergie $E$ (kWh). Quatre grandeurs sont conservées : température intérieure $T_i$, température extérieure $T_e$, rayonnement solaire incident $\Phi_{\mathrm{sol}}$ et puissance électrique $\Phi_h$. Les deux variables météorologiques proviennent des prévisions horaires d’Open-Meteo au point le plus proche du logement, interpolées linéairement sur la grille de 15 minutes. Après fusion, les séries complètes couvrent la période du 21 décembre 2025 au 28 mai 2026 ; 157 journées disposent de 96 pas complets et des seuils $[T_{\min},T_{\max}]$ correspondants. Les résultats détaillés portent sur ce radiateur ; des données couvrant environ 1\,400 radiateurs du parc sont également disponibles.
+
+Les prix SPOT et les données météorologiques sont publics ; les données de télémétrie, issues de logements de clients, sont confidentielles. Le code de sélection des scénarios et d’identification des modèles thermiques est disponible à l’adresse https://github.com/FaroukM21/Day-ahead-Demand-Bidding.
+
+\section{Travaux proposés}\label{sect:consignes}
+\subsection{Approche de génération des 24 scénarios}\label{sect:scen}
+
+À chaque pas de 15 minutes, une stratégie indique si l’effacement est activé et le volume effacé ; le revenu du CO est égal au prix SPOT multiplié par ce volume, et l’effacement n’est intéressant que lorsque le prix dépasse le BVF. L’optimisation sous-jacente maximise les revenus du CO et minimise les factures des clients, sous des contraintes de consommation par maison, de confort thermique et de durée des fenêtres d’effacement (une heure au plus, séparées d’au moins une heure). Nous la traitons en deux étapes, ce qui réduit la complexité : la sélection des fenêtres d'effacement, puis l’optimisation des décisions marche/arrêt des TCL sur ces fenêtres. Pour la génération de scénarios, seule la première étape importe : une stratégie étant principalement déterminée par ses fenêtres, nous évaluons les scénarios de prix par leur capacité à représenter les fenêtres induites par les prix réels. Soit $T$ l’horizon d’optimisation, $\mathcal{T}=\{0,\ldots,T-1\}$ l’ensemble des pas de temps et $p_t$, pour $t\in\mathcal{T}$, le prix SPOT au pas de temps $t$. À cette étape, le volume effacé par pas est supposé constant ; pour chaque instant de départ admissible $t$ et chaque durée $e$, la valeur d’une fenêtre d’effacement candidate est alors le cumul des dépassements du prix par rapport au BVF :
+\begin{equation}
+g_{t,e}
+:=
+\sum_{j=t}^{t+e-1} \left(p_j-\mathit{BVF}\right),
+\qquad
+\forall t\in\mathcal{T},\ \forall e\in\mathcal{D}_t .
+\label{eq:grasp}
+\end{equation}
+Les durées admissibles d’une fenêtre commençant à l’instant $t$ sont
+\begin{equation}
+\mathcal{D}_t
+:=
+\left\{1,\ldots,\min(4,T-t)\right\},
+\qquad
+\forall t\in\mathcal{T}.
+\label{eq:Dt}
+\end{equation}
+
+Le programme linéaire en nombres entiers mixtes (PLNE) qui en résulte sélectionne un ensemble de fenêtres d’effacement, chacune formée de pas consécutifs et d’une durée maximale de quatre pas, afin d’en maximiser la valeur cumulée. La contrainte (C1) impose qu’au plus une fenêtre commence à chaque pas ; (C2) impose que les fenêtres ne se chevauchent pas et qu’une séparation de quatre pas soit respectée après la fin de chaque fenêtre ; (C3) interdit l’effacement pendant les deux premiers pas de la journée, afin de laisser place au préchauffage qui précède chaque fenêtre.
+\begin{align}
+\label{Model1}
+\max\ \ &
+\sum_{t=0}^{T-1}\sum_{e\in\mathcal{D}_t} g_{t,e}\,x_{t,e}
+\\
+\text{s.c.}\ \ &
+\sum_{e\in\mathcal{D}_t}x_{t,e}\leq 1,
+\qquad \forall t\in\mathcal{T},
+\tag{C1}
+\\
+&
+\sum_{t'=t+1}^{\min(T,t+e+4)-1}\ \sum_{e'\in\mathcal{D}_{t'}}x_{t',e'}
+\leq M_{t,e}\,(1-x_{t,e}),
+\qquad \forall t\in\mathcal{T},\ e\in\mathcal{D}_t,
+\tag{C2}
+\\
+&
+x_{t,e}=0,
+\qquad \forall t\in\{0,1\},\ e\in\mathcal{D}_t,
+\tag{C3}
+\\
+&
+x_{t,e}\in\{0,1\},
+\qquad \forall t\in\mathcal{T},\ e\in\mathcal{D}_t.
+\end{align}
+$x_{t,e}=1$ si et seulement si une fenêtre commençant à $t$ avec une durée $e$ est sélectionnée, et $M_{t,e}$ est le nombre de fenêtres possibles commençant entre $t+1$ et $\min(T,t+e+4)-1$.
+
+\paragraph{Sélection des scénarios.}
+La génération des scénarios intervient en amont de l’optimisation de DR en aval (\ref{Model1}). Comme le soulignent \citet{teichgraber2020optimal} et \citet{Kaut2021}, l’objectif n’est pas de reproduire la distribution marginale des prix réalisés, mais de sélectionner des scénarios qui préservent les décisions d’effacement induites par les trajectoires historiques. Nous représentons donc chaque trajectoire de prix par son ensemble optimal de fenêtres et comparons les trajectoires dans cet espace décisionnel.
+
+Soit $s$ une trajectoire de prix SPOT et $W_s$ son ensemble de fenêtres d’effacement optimal issu de (\ref{Model1}), codé par un vecteur de dimension 96 dont chaque composante indique l’état du pas : effacement, préchauffage (les deux pas qui précèdent chaque fenêtre) ou confort. La distance $d(W_a,W_b)$ entre deux vecteurs est leur distance de Hamming, c’est-à-dire le nombre de pas dont l’état diffère ; elle est comprise entre 0 et 96. Étant données $M$ trajectoires historiques et leurs vecteurs de référence $W_1,\ldots,W_M$, la sélection des scénarios est formulée comme un problème de $p$-médiane : choisir $N=24$ trajectoires représentatives en minimisant la somme des distances entre chaque trajectoire historique et la représentante sélectionnée la plus proche. Le PLNE qui en résulte ne sélectionne que des trajectoires du jeu d’apprentissage.
+
+Nous comparons cette approche à trois méthodes alternatives : $k$-means, dont les 24 centroïdes calculés dans l’espace des prix servent de scénarios ; une sélection par appariement des moments, dans l’esprit de \citet{date2008moment}, qui choisit 24 jours historiques dont le profil moyen, l’écart-type, l’asymétrie et la proportion de pas au-dessus du BVF approchent ceux de l’historique ; et la méthode DA de \citet{papadimitriou2025practical}, adaptée ici à plusieurs scénarios. Dans la formulation DA, le profil journalier moyen $m$, de moyenne $\mu$, est mis à l’échelle autour de sa moyenne, $p=\mu+\beta(m-\mu)$, pour $\beta$ variant de 0,1 à 3 ; parmi les profils obtenus qui induisent au moins une fenêtre d’effacement, 24 sont retenus de façon à minimiser la distance de couverture sur l’apprentissage.
+
+\subsubsection{Protocole expérimental}\label{sect:bench}
+
+Chaque méthode sélectionne $N=24$ scénarios à partir d’un jeu d’apprentissage composé de 174 profils journaliers de prix (section~\ref{sect:donnees}), avec un BVF de 75~EUR/MWh. Les performances sont évaluées sur un jeu de test indépendant de 43 jours (20\,\% des 217 jours disponibles), tiré aléatoirement avec une graine fixée avant la génération des scénarios pour éviter toute fuite de données. Pour chaque jour de test, le PLNE de sélection des fenêtres (\ref{Model1}) est résolu sur la trajectoire SPOT observée afin d’obtenir le vecteur de fenêtres de référence $W^\star$ ; la performance d’un ensemble de scénarios $S_N$ est mesurée par la distance
+\(
+\min_{s\in S_N}d(W^\star,W_s),
+\)
+exprimée en pas de 15 minutes, entre les fenêtres de référence induites par les prix du jour de test et celles du scénario le plus proche. La stratégie exécutée étant la plus rentable une fois les prix publiés, ce critère mesure la capacité de l’ensemble à contenir une stratégie adaptée au prix réalisé. Nous rapportons les distances moyenne, médiane et maximale sur les 43 jours de test, ainsi que le nombre de jours où chaque méthode est classée première.
+
+\subsubsection{Résultats}
+
+Le \autoref{tab:bench} présente les performances des quatre méthodes. Le PLNE de $p$-médiane obtient la plus faible distance moyenne (15,42 pas), la plus faible médiane et le plus de premières places ; $k$-means le suit de près (15,81) et obtient la plus faible distance maximale. L’appariement des moments et surtout DA sont nettement moins performants.
+
+\begin{table}[ht]
+\begin{center}
+\begin{tabular}{lcccc}
+\hline\hline
+Méthode & Moyenne & Pire & Médiane & 1\textsuperscript{er} rang \\
+\hline
+$k$-means & 15,81 & \textbf{36} & 15 & 11,7 \\
+PLNE $p$-médiane & \textbf{15,42} & 37 & \textbf{14} & \textbf{15,0} \\
+Appariement des moments & 19,37 & 44 & 18 & 9,5 \\
+DA (mise à l’échelle $\beta$) & 27,19 & 68 & 21 & 6,8 \\
+\hline
+\end{tabular}
+\caption{Distance entre fenêtres, en pas de 15 minutes, sur les 43 jours de test ($N=24$, $\mathit{BVF}=75$~EUR/MWh, sans limite du nombre de fenêtres par jour). Les valeurs les plus basses indiquent une meilleure couverture. La dernière colonne compte les jours où la méthode est première, les ex aequo se partageant le jour.}
+\label{tab:bench}
+\end{center}
+\end{table}
+
+Les méthodes diffèrent également par les propriétés structurelles des ensembles sélectionnés. Mesurée par la distance euclidienne moyenne entre paires de scénarios dans l’espace des prix (en EUR/MWh, sur les 96 pas), la diversité est de 622,0 pour le PLNE de $p$-médiane, 591,4 pour $k$-means, 553,1 pour l’appariement des moments et 133,2 pour DA, dont les scénarios sont tous des homothéties du même profil moyen.
+
+\subsubsection{Analyse}
+
+Le PLNE de $p$-médiane, optimal sur les trajectoires d’apprentissage, conserve l’avantage sur le test, mais son écart de 0,40 pas avec $k$-means n’est pas significatif (test des rangs signés de Wilcoxon apparié, $p=0{,}86$). $k$-means produit des profils moyennés, dont les fenêtres se concentrent autour des pics de prix récurrents du matin et du soir, ce qui limite ses erreurs les plus fortes et lui donne le meilleur pire cas. Le PLNE conserve au contraire des trajectoires réelles, plus extrêmes (prix maximal des scénarios de 239 contre 207~EUR/MWh pour $k$-means) et plus diversifiées, ce qui lui permet d’être le plus souvent le meilleur jour par jour. Sa principale limite est structurelle : il ne fait que recombiner des réalisations passées et ne synthétise jamais de profils adaptés aux conditions futures.
+
+\subsection{Approche de modélisation des TCL}\label{sect:tcl}
+Pour décider, à chaque pas de 15 minutes, si un radiateur peut être arrêté et pendant combien de temps, l’opérateur doit estimer la température intérieure future et l’effet cumulé des activations passées. Comme \citet{nespoli2015grey} observent qu’à long horizon un modèle simple se comporte presque comme des modèles plus complexes, nous commençons par un modèle 1R1C : une résistance thermique $R$ rend compte des pertes à travers les parois, une capacité $C$ de la chaleur stockée dans la pièce, et une surface vitrée équivalente $A_w$ du rayonnement solaire. La température intérieure $T_i$ suit alors l’équation différentielle :
+\begin{equation}
+C\,\frac{dT_i}{dt} = \frac{T_e-T_i}{R} + \Phi_h + A_w\,\Phi_{\mathrm{sol}},
+\label{eq:rc-cont}
+\end{equation}
+où $T_e$ désigne la température extérieure, $\Phi_h$ la puissance de chauffage et $\Phi_{\mathrm{sol}}$ le rayonnement solaire incident. La discrétisation de (\ref{eq:rc-cont}) par un schéma d’Euler explicite, avec un pas de temps constant $\Delta t$ (15 minutes dans notre cas), et le regroupement des constantes physiques dans quelques coefficients conduisent à la récurrence linéaire suivante :
+\begin{equation}
+T_{i,t+1} = T_{i,t} + a_1(T_{e,t}-T_{i,t}) + a_2\,\Phi_{h,t} + a_3\,\Phi_{\mathrm{sol},t} + b,
+\label{eq:1r1c}
+\end{equation}
+où les coefficients $a_1$, $a_2$ et $a_3$, ainsi que le terme constant $b$, résument l’effet de $R$, $C$ et $A_w$.
+
+L’identification repose sur les séries agrégées au pas de 15 minutes décrites à la section~\ref{sect:donnees}. Les modèles de cette section sont identifiés sur les données antérieures au 18 février 2026 et évalués en boucle ouverte sur cette journée, en considérant les commandes de chauffage et les températures extérieures comme connues (\autoref{fig:tcl-temp}).
+
+Les paramètres de (\ref{eq:1r1c}) sont identifiés par régression linéaire : la variable cible $y_t = T_{i,t+1}-T_{i,t}$ est régressée sur le vecteur de caractéristiques $(T_{e,t}-T_{i,t},\,\Phi_{h,t},\,\Phi_{\mathrm{sol},t})_{t=1,\ldots,H}$, sur un horizon d’apprentissage $H$, à l’aide de la classe \texttt{LinearRegression} de la bibliothèque \texttt{scikit-learn}. Les profils de température hors échantillon sont ensuite obtenus en itérant (\ref{eq:1r1c}) sur les 96 pas de la journée (\autoref{fig:linear}). Ce modèle 1R1C à un pas ne parvient pas à apprendre la dynamique thermique de la pièce : sa RMSE atteint 1,45~°C sur le jour de test, contre 0,64~°C pour la persistance, ce qui motive une autre méthode d’identification.
+
+Comme le montrent \citet{stoica1989multistep}, lorsque l’objectif est la prédiction à plusieurs pas, les paramètres doivent minimiser les erreurs de prédiction multi-pas plutôt que les erreurs à un seul pas. Puisque nous cherchons à estimer les 96 températures à venir, nous appliquons directement ce principe. L’itération de (\ref{eq:1r1c}) $K$ fois donne l’expression développée suivante
+\begin{equation}
+\begin{aligned}
+T_{i,t+K} ={}& (1-a_1)^K T_{i,t}
+\\
+&+\sum_{k=0}^{K-1}(1-a_1)^{K-1-k}
+\Bigl[
+a_1 T_{e,t+k}
++a_2\Phi_{h,t+k}
++a_3\Phi_{\mathrm{sol},t+k}
++b
+\Bigr],
+\end{aligned}
+\label{eq:kstep}
+\end{equation}
+et l’apprentissage multi-pas de (\ref{eq:1r1c}) consiste à rechercher les coefficients qui minimisent l’erreur d’estimation associée à $K$ pas
+\begin{equation}
+\min_{a_1,a_2,a_3,b}
+\frac{1}{|H_{\mathrm{train}}|}
+\sum_{t\in H_{\mathrm{train}}}
+\left(\widehat{T}_{i,t+K}-T_{i,t+K}\right)^2,
+\label{eq:kobj}
+\end{equation}
+où $H_{\mathrm{train}}$ désigne l’horizon d’apprentissage et $\widehat{T}_{i,t+K}$ la prédiction à $K$ pas obtenue à partir de (\ref{eq:kstep}).
+
+L’étude de différents horizons de déroulement $K$ montre que la RMSE de test diminue lorsque $K$ augmente : avec $K=96$, le modèle déroule fidèlement 96 pas au lieu de prédire uniquement la température suivante. Cependant, les coefficients ajustés tendent tous vers zéro, si bien qu’à très long horizon le modèle se réduit au prédicteur trivial de persistance. Comme l’illustre la \autoref{fig:k96}, le modèle multi-pas finit par imiter la persistance au lieu d’expliquer la réponse de la température intérieure au chauffage : une récurrence purement linéaire ne permet pas d’isoler précisément l’effet du radiateur.
+
+Les expériences précédentes motivent donc un modèle plus riche, capable d’apprendre les différents phénomènes thermiques de la pièce. Nous le construisons empiriquement à partir de considérations physiques sur la convection thermique, en ajoutant deux termes exponentiels à (\ref{eq:1r1c}) :
+\begin{equation}
+\begin{aligned}
+T_{i,t+1} ={}& T_{i,t} + a_1(T_{e,t}-T_{i,t}) + a_2\,\Phi_{h,t} + a_3\,\Phi_{\mathrm{sol},t}
+\\
+& - a_4\,\exp\bigl(-a_5\,\Delta t^{\mathrm{nh}}_t\bigr)
+  + a_6\,\Phi_{h,t}\,\exp\bigl(-a_7\,\Delta E^{\mathrm{h}}_t\bigr) + b.
+\end{aligned}
+\label{eq:nlin}
+\end{equation}
+Le premier terme exponentiel, $-a_4\exp(-a_5\Delta t^{\mathrm{nh}}_t)$, représente la décroissance rapide de la température mesurée par la sonde du radiateur juste après l’arrêt de celui-ci, phénomène attribué à la propagation thermique dans la pièce. Ici, $\Delta t^{\mathrm{nh}}_t$ est le temps écoulé depuis le dernier pas de chauffage (le terme est annulé pendant le chauffage), et l’effet convectif décroît exponentiellement avec ce délai. Le second terme, $a_6\,\Phi_{h,t}\exp(-a_7\Delta E^{\mathrm{h}}_t)$, modélise la décroissance de l’effet du chauffage au fil des cycles : $\Delta E^{\mathrm{h}}_t$ désigne l’énergie consommée sur une fenêtre glissante des 20 derniers pas (5 heures). Comme (\ref{eq:nlin}) est fortement non linéaire et non convexe, ses huit paramètres sont identifiés par évolution différentielle \citep{storn1997differential}, méthode qui ne nécessite pas de gradient. Sur le même jour de test, le modèle atteint une RMSE de 0,62~°C (\autoref{fig:nlin}) et capture la dynamique thermique que la récurrence linéaire ne pouvait pas représenter ; c’est le modèle intégré à nos contrôleurs.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.31\textwidth}
+\centering
+\input{figures/fig_linear.tex}
+\caption{Modèle 1R1C à un pas (RMSE 1,45~°C ; persistance 0,64~°C).}
+\label{fig:linear}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.31\textwidth}
+\centering
+\input{figures/fig_k96.tex}
+\caption{Modèle multi-pas $K{=}96$ (RMSE 0,81~°C ; persistance 0,64~°C).}
+\label{fig:k96}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.31\textwidth}
+\centering
+\input{figures/fig_nlin.tex}
+\caption{Modèle exponentiel non linéaire (RMSE 0,62~°C ; persistance 0,64~°C).}
+\label{fig:nlin}
+\end{subfigure}
+\caption{Estimation de la température intérieure le 18 février 2026 par les trois modèles en prévision en boucle ouverte. Tirets noirs : $T_i$ mesurée ; courbe colorée : estimation du modèle ; pointillés gris : persistance.}
+\label{fig:tcl-temp}
+\end{figure}
+
+\subsubsection{Hystérésis du thermostat et estimation de la consommation}
+
+L’évaluation en boucle ouverte supposait l’énergie de chauffage connue. En pratique, l’opérateur doit aussi estimer l’énergie consommée par chaque radiateur. Nous fermons donc la boucle du thermostat : à chaque pas de 15 minutes $t$, une règle d’hystérésis détermine l’état du radiateur à partir de la température intérieure estimée $\widehat T_{i,t}$, puis le modèle thermique prédit l’évolution ultérieure de la température avec l’entrée de chauffage qui en résulte.
+
+La représentation la plus simple est un contrôleur à hystérésis binaire, défini par
+\begin{equation}
+	u_t=\begin{cases}
+		1 & \text{si }\widehat T_{i,t}<T_{\min,t},\\[2pt]
+		0 & \text{si }\widehat T_{i,t}>T_{\max,t},\\[2pt]
+		u_{t-1} & \text{sinon},
+	\end{cases}
+	\qquad
+	E_t=u_t\,E_{\mathrm{ON}},
+	\label{eq:bangbang}
+\end{equation}
+où $u_t\in\{0,1\}$ désigne l’état du radiateur et $E_{\mathrm{ON}}$ l’énergie consommée pendant un pas à pleine puissance ; dans la bande morte $[T_{\min,t},T_{\max,t}]$, le radiateur conserve son état précédent. Cependant, certains pas actifs consomment moins que $E_{\mathrm{ON}}$ : lorsque la température approche du seuil supérieur, le thermostat arrête le radiateur avant la fin de l’intervalle. Pour représenter ce phénomène à la résolution de 15 minutes, une règle d’hystérésis graduée remplace l’affectation binaire de l’énergie par une décroissance linéaire près du seuil supérieur, de $E_{\mathrm{ON}}$ à zéro sur les derniers $\delta_T$ degrés sous $T_{\max,t}$ :
+\begin{equation}
+	E_t=\begin{cases}
+		E_{\mathrm{ON}} & \text{si }\widehat T_{i,t}<T_{\min,t},\\[2pt]
+		E_{\mathrm{ON}}\,\min\Bigl(1,\dfrac{T_{\max,t}-\widehat T_{i,t}}{\delta_T}\Bigr)
+		& \text{si }T_{\min,t}\le\widehat T_{i,t}\le T_{\max,t}
+		\ \text{et}\ u_{t-1}=1,\\[2pt]
+		0 & \text{sinon},
+	\end{cases}
+	\label{eq:graduated}
+\end{equation}
+avec $u_t=1$ si $E_t>0$ et $u_t=0$ sinon. Loin du seuil supérieur, cette règle coïncide avec l’hystérésis binaire (\ref{eq:bangbang}). La formulation graduée approche ainsi la consommation partielle qui survient lorsqu’un radiateur s’arrête avant la fin d’un pas de temps.
+
+Les deux paramètres sont estimés uniquement à partir des jours d’apprentissage, afin d’éviter toute fuite d’information depuis le jeu de test : $E_{\mathrm{ON}}$ est l’énergie moyenne observée pendant les pas en marche et $\delta_T$ l’augmentation moyenne positive de température sur 15 minutes pendant les pas à pleine puissance. Ils sont communs à tous les modèles de température, de sorte que les différences en boucle fermée reflètent principalement les modèles thermiques et leur interaction avec les règles d’hystérésis (à l’exception de PhysNet, présenté ci-dessous, qui n’utilise pas de règle d’hystérésis).
+
+\subsubsection{Résultats en boucle fermée sur les jours de test}\label{sect:boucle}
+Comme pour les scénarios de prix, les performances sont évaluées exclusivement sur des journées réservées au test. Les 157 journées complètes (section~\ref{sect:donnees}) sont stratifiées selon la consommation énergétique quotidienne : 92 jours avec chauffage et 65 jours sans chauffage. Une séparation aléatoire apprentissage/test de 70/30 est effectuée indépendamment dans chaque strate, donnant 110 jours d’apprentissage (64 avec chauffage, 46 sans chauffage) et 47 jours de test (28 avec chauffage, 19 sans chauffage), ce qui limite le déséquilibre des distributions entre les ensembles. Tous les modèles sont ré-identifiés sur les seuls jours d’apprentissage.
+
+Pour chaque jour de test, la simulation en boucle fermée définie par (\ref{eq:bangbang})–(\ref{eq:graduated}) s’exécute sur les 96 pas de temps et est initialisée à partir des cinq heures précédentes de consommation observée. Une autre approche testée utilise le réseau neuronal informé par la physique PhysNet de \citet{gokhale2022physics} : à chaque pas, il prédit la température intérieure et la consommation d’énergie, puis réinjecte ces deux estimations dans son état d’entrée, sans nécessiter de règle d’hystérésis explicite.
+
+Toutes les approches sont évaluées à l’aide de la RMSE de température intérieure, $\mathrm{RMSE}_{T_i}$, et de la RMSE de l’énergie par pas, $\mathrm{RMSE}_E$ :
+\begin{equation}
+	\mathrm{RMSE}_E =
+	\sqrt{\Bigl\langle \bigl(\widehat E_t-E_t\bigr)^2\Bigr\rangle},
+	\qquad
+	\mathrm{RMSE}_{T_i} =
+	\sqrt{\Bigl\langle \bigl(\widehat T_{i,t}-T_{i,t}\bigr)^2\Bigr\rangle},
+	\label{eq:rmse-e}
+\end{equation}
+où les variables surmontées d’un chapeau désignent les estimations, tandis que les variables sans chapeau correspondent aux observations. Les deux métriques sont calculées sur l’ensemble des $96\times47$ pas de temps du jeu de test. Les résultats sont présentés dans le \autoref{tab:consumption-eval}.
+
+\input{figures/eval_metrics.tex}
+
+Le modèle exponentiel non linéaire obtient la RMSE de température la plus faible avec les deux règles (1,20 et 1,21~°C) et, avec l’hystérésis graduée, la RMSE d’énergie la plus faible (0,169~kWh). PhysNet atteint une RMSE d’énergie de 0,186~kWh, proche de la meilleure configuration à boîte grise, mais une RMSE de température de 1,69~°C ; avec 110 jours d’apprentissage, le volume de données reste limité pour une approche neuronale. Le modèle $K=96$ présente la RMSE d’énergie la plus élevée (0,217 à 0,220~kWh) : sa réponse lisse maintient une faible puissance estimée pendant de longues périodes au lieu de reproduire les épisodes courts et puissants du chauffage commandé par relais. L’hystérésis graduée réduit la RMSE d’énergie des trois modèles thermiques (non linéaire : 0,207$\to$0,169~kWh), ce qui suggère qu’elle représente mieux le fonctionnement partiel observé. Pour le modèle linéaire à un pas, elle augmente toutefois la RMSE de température de 1,69 à 2,16~°C : une meilleure estimation de l’énergie ne garantit pas de meilleures prévisions de température, d’où la nécessité d’évaluer conjointement les deux métriques.
+
+\section{Conclusion}
+
+Cet article a étudié deux composantes de l’optimisation des offres d’effacement à J-1. Pour les scénarios de prix SPOT, la sélection par $p$-médiane dans l’espace des décisions d’effacement obtient la meilleure couverture moyenne et l’ensemble le plus diversifié, sans écart significatif avec $k$-means. Comme elle ne retient que des trajectoires historiques, une perspective consiste à générer des scénarios synthétiques, à l’instar des centroïdes de $k$-means, en optimisant directement la couverture des fenêtres d’effacement plutôt que la distorsion dans l’espace des prix.
+
+Pour la modélisation thermique des TCL, le modèle exponentiel non linéaire associé à une hystérésis graduée fournit les meilleures performances globales en boucle fermée ; son évaluation systématique sur le parc d’environ 1\,400 radiateurs constitue une première perspective. Sa qualité dépend toutefois de la continuité des données de télémétrie : les interruptions de collecte sont actuellement comblées par persistance des dernières valeurs observées. Une perspective serait d’étudier des méthodes d’imputation neuronales exploitant les dépendances temporelles et les relations entre variables, comme les architectures récurrentes bidirectionnelles \citep{cao2018brits} ou fondées sur l’auto-attention \citep{du2023saits}.
+
+{\small
+\bibliographystyle{rnti}
+\bibliography{biblio_exemple}
+}
+
+\end{document}
